@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="de"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Mein Farbtagebuch</title>
+<link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon.png"><meta name="theme-color" content="#9b5cf0">
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;600&family=Pacifico&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--bg:#fff0f8;--tx:#3d1650;--card:#fff;--soft:#f3dcff;--pink:#ff5fb0;--lila:#9b5cf0;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#230e31;--tx:#ffe6f7;--card:#341747;--soft:#4a2463}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#230e31;--tx:#ffe6f7;--card:#341747;--soft:#4a2463}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:radial-gradient(var(--soft) 18%,transparent 19%) 0 0/34px 34px,var(--bg);color:var(--tx);font:16px/1.4 Fredoka,system-ui,sans-serif}
+main{max-width:560px;margin:auto;padding:16px}
+h1{font:400 2.4rem/1.2 Pacifico,cursive;margin:4px 0 16px;text-align:center;color:var(--lila);text-shadow:3px 3px 0 var(--soft)}
+h2{font-size:1.2rem}
+nav{display:flex;gap:6px;margin-bottom:16px}nav button{flex:1;padding:9px 4px}
+button,input,select,textarea{font:inherit;color:var(--tx);background:var(--card);border:2px solid var(--lila);border-radius:999px;padding:10px 14px}
+input,select,textarea{width:100%;margin-bottom:8px}textarea{border-radius:18px}
+button{cursor:pointer}
+.on,.main{background:linear-gradient(100deg,var(--pink),var(--lila));color:#fff;border-color:transparent;font-weight:600}
+.card{display:block;width:100%;text-align:left;margin-bottom:12px;border-radius:22px;box-shadow:4px 5px 0 var(--pink)}
+.main.card{text-align:center}
+.panel{background:var(--card);border:2px dashed var(--pink);border-radius:24px;padding:14px;margin-bottom:12px}
+.row{display:flex;align-items:center;gap:8px;padding:8px 12px;margin-bottom:8px;background:var(--card);border-radius:18px}
+.row>span{flex:1;min-width:0;overflow-wrap:anywhere}
+.dot{display:inline-block;flex:none;width:36px;height:36px;border-radius:55% 45% 52% 48%;border:2px solid var(--tx)}
+.row .dot{width:64px;height:44px;border-radius:6px}
+.dot.feld{width:96px;height:64px;border-radius:6px}
+dialog{border:3px solid var(--pink);border-radius:20px;background:var(--card);color:var(--tx);padding:12px;width:min(94vw,540px);text-align:center}dialog::backdrop{background:rgba(30,0,45,.85)}
+dialog img{max-width:100%;max-height:68vh;border-radius:10px}
+.dots{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}.dots .dot{width:22px;height:22px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.grid button{border-radius:8px;padding:8px 8px 10px;text-align:center;box-shadow:3px 4px 0 var(--lila);min-width:0;overflow-wrap:anywhere}
+.grid img{width:100%;aspect-ratio:3/4;object-fit:cover;display:block;margin-bottom:6px}
+.foto{width:100%;border-radius:18px;margin-bottom:8px}
+canvas{width:100%;border-radius:14px;margin-bottom:8px;touch-action:manipulation}
+#msg{background:var(--card);border:2px solid var(--pink);border-radius:18px;padding:8px 14px;position:sticky;top:env(safe-area-inset-top,0px);z-index:2}#msg:empty{display:none}
+</style></head><body><main>
+<h1>Mein Farbtagebuch</h1>
+<nav><button id="tb">Bilder</button><button id="tg">Galerie</button><button id="ts">Stifte</button></nav>
+<p id="msg" role="status"></p><div id="app">Lädt …</div>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+let D={bilder:{},stifte:{},fotos:{}},idb=null;
+const src=id=>D.fotos[id]||'';
+const warte=q=>new Promise((ok,nein)=>{q.onsuccess=()=>ok(q.result);q.onerror=()=>nein(q.error)});
+const sichereAlles=()=>new Promise((ok,nein)=>{const t=idb.transaction('d','readwrite');t.objectStore('d').put(D,'alles');t.oncomplete=ok;t.onabort=t.onerror=()=>nein(t.error)});
+const assets={upload:async blob=>{const f=new FileReader(),url=await new Promise((ok,nein)=>{f.onload=()=>ok(f.result);f.onerror=nein;f.readAsDataURL(blob)}),id=uid();D.fotos[id]=url;return{id,url}}};
+function h(tag,props={},...kids){const e=Object.assign(document.createElement(tag),props);e.append(...kids.filter(Boolean));return e}
+const dot=c=>{const d=h('span',{className:'dot'});d.style.background=c;return d};
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+const penText=s=>s?[s.art,s.nr,s.name,s.marke].filter(Boolean).join(' · '):'Stift gelöscht';
+const field=(ph,v='')=>h('input',{placeholder:ph,value:v,ariaLabel:ph});
+const btn=(t,fn,cls='')=>h('button',{type:'button',textContent:t,onclick:fn,className:cls});
+async function save(kind,id,val){
+  const alt=D[kind][id];
+  if(val)D[kind][id]=val;else delete D[kind][id];
+  try{await sichereAlles();return true}
+  catch(e){if(alt)D[kind][id]=alt;else delete D[kind][id];$('msg').textContent='Speichern hat nicht geklappt. Ist der Speicher voll?';return false}
+}
+function show(tab,...nodes){
+  for(const k of 'bgs')$('t'+k).className=tab==k?'on':'';$('msg').textContent='';
+  $('app').replaceChildren(...nodes.filter(Boolean));scrollTo(0,0);
+}
+function del(label,fn){const b=btn(label,()=>{if(b.dataset.sure)fn();else{b.dataset.sure=1;b.textContent='Wirklich löschen?'}});return b}
+const stifteVon=e=>e.stifte||[e.stift];
+const punkt=k=>dot(D.stifte[k]?.farbe||'transparent');
+const sortiert=()=>Object.entries(D.bilder).sort((a,b)=>(a[1].buch+a[1].bild).localeCompare(b[1].buch+b[1].bild,'de',{numeric:true}));
+const fotoVon=b=>h('img',{src:src(b.foto),alt:b.bild,loading:'lazy'});
+function bilder(){
+  const list=sortiert();
+  show('b',btn('+ Neues Bild',()=>bild(uid()),'main card'),
+    ...list.map(([id,b])=>h('button',{className:'card',onclick:()=>bild(id)},h('strong',{textContent:b.bild}),h('div',{textContent:b.buch}),
+      h('div',{className:'dots'},...b.eintraege.flatMap(stifteVon).map(punkt)))),
+    !list.length&&h('p',{textContent:'Noch keine Bilder. Leg dein erstes an!'}),sicherung());
+}
+function gross(id,b){
+  const d=h('dialog',{onclose:()=>d.remove()},fotoVon(b),h('p',{textContent:b.bild+' · '+b.buch}),
+    btn('Farben ansehen',()=>{d.close();bild(id)},'card'),btn('Schließen',()=>d.close(),'main card'));
+  document.body.append(d);d.showModal();
+}
+// größter mittiger Ausschnitt im Format 3:4
+const mitte=(W,H)=>{const w=Math.min(W,H*.75),x=(W-w)/2,y=(H-w/.75)/2;return [x,y,x+w,y+w/.75]};
+const alsFoto=(img,[x,y,x2,y2])=>new Promise(ok=>{const c=h('canvas',{width:900,height:1200});c.getContext('2d').drawImage(img,x,y,x2-x,y2-y,0,0,900,1200);c.toBlob(ok,'image/jpeg',.85)});
+function sicherung(){
+  const datei=h('input',{type:'file',accept:'.json,application/json',ariaLabel:'Sicherung laden'});
+  datei.onchange=async()=>{try{const n=JSON.parse(await datei.files[0].text());
+      if(!n.bilder||!n.stifte)throw 0;
+      for(const k of ['bilder','stifte','fotos'])Object.assign(D[k],n[k]);
+      await sichereAlles();bilder();$('msg').textContent='Sicherung geladen.'}
+    catch(e){$('msg').textContent='Diese Datei ließ sich nicht laden.'}};
+  return h('div',{className:'panel'},h('h2',{textContent:'Sicherung'}),
+    btn('Sicherung speichern',()=>{const a=h('a',{href:URL.createObjectURL(new Blob([JSON.stringify(D)],{type:'application/json'})),download:'farbtagebuch-sicherung.json'});a.click()},'card'),
+    h('p',{textContent:'Sicherung von einem anderen Gerät laden:'}),datei);
+}
+function galerie(){
+  const list=sortiert().filter(([,b])=>b.foto);
+  show('g',h('div',{className:'grid'},...list.map(([id,b])=>h('button',{onclick:()=>gross(id,b)},fotoVon(b),h('div',{textContent:b.bild})))),
+    !list.length&&h('p',{textContent:'Noch keine Fotos. Lade beim Bild unten ein Foto hoch und speichere es.'}));
+}
+function zuschneiden(img,fertig,abbruch){
+  const f=Math.min(1,1200/Math.max(img.width,img.height)),W=Math.round(img.width*f),H=Math.round(img.height*f);
+  const cv=h('canvas',{width:W,height:H}),g=cv.getContext('2d');cv.style.touchAction='none';
+  let r=mitte(W,H),zug=null;
+  const male=()=>{const [x,y,x2,y2]=r,d=Math.max(W,H)/40;g.drawImage(img,0,0,W,H);
+    g.fillStyle='rgba(40,0,60,.55)';g.beginPath();g.rect(0,0,W,H);g.rect(x,y,x2-x,y2-y);g.fill('evenodd');
+    g.strokeStyle='#ff5fb0';g.lineWidth=d/3;g.strokeRect(x,y,x2-x,y2-y);
+    g.fillStyle='#ff5fb0';for(const [a,b] of [[x,y],[x2,y],[x,y2],[x2,y2]]){g.beginPath();g.arc(a,b,d,0,7);g.fill()}};
+  const ort=e=>{const k=cv.getBoundingClientRect();return [(e.clientX-k.left)*W/k.width,(e.clientY-k.top)*H/k.height]};
+  const zwischen=(v,a,b)=>Math.min(b,Math.max(a,v));
+  cv.onpointerdown=e=>{const [x,y]=ort(e);cv.setPointerCapture(e.pointerId);
+    const nah=Math.max(W,H)/10,ix=Math.abs(x-r[0])<Math.abs(x-r[2])?0:2,iy=Math.abs(y-r[1])<Math.abs(y-r[3])?1:3;
+    zug={x,y,r:[...r],ecke:Math.hypot(x-r[ix],y-r[iy])<nah?[ix,iy]:null}};
+  cv.onpointermove=e=>{if(!zug)return;const [x,y]=ort(e);
+    if(zug.ecke){const [ix,iy]=zug.ecke,ax=zug.r[2-ix],ay=zug.r[4-iy],sx=ix?1:-1,sy=iy==3?1:-1;
+      const max=Math.min(ix?W-ax:ax,(iy==3?H-ay:ay)*.75),w=zwischen(Math.abs(x-ax),Math.min(60,max),max);
+      r[ix]=ax+sx*w;r[iy]=ay+sy*w/.75}
+    else{const [a,b,c,d]=zug.r,dx=zwischen(x-zug.x,-a,W-c),dy=zwischen(y-zug.y,-b,H-d);r=[a+dx,b+dy,c+dx,d+dy]}
+    male()};
+  cv.onpointerup=cv.onpointercancel=()=>zug=null;
+  male();
+  return h('div',{className:'panel'},h('p',{textContent:'Zieh an den pinken Punkten, um den Ausschnitt zu wählen.'}),cv,
+    btn('Ausschnitt übernehmen',async()=>fertig(await alsFoto(img,r.map(v=>v/f))),'main card'),
+    btn('Abbrechen',abbruch,'card'));
+}
+function stiftForm(id,done,cancel){
+  const s=D.stifte[id]||{art:'',nr:'',name:'',farbe:'#cccccc'};
+  const art=field('Stiftart, z. B. Alkoholmarker',s.art),nr=field('Farbnummer',s.nr),name=field('Farbname (optional)',s.name),marke=field('Marke (optional)',s.marke);
+  const color=h('input',{type:'color',value:s.farbe,ariaLabel:'Farbe'}),cv=h('canvas',{hidden:true});
+  color.style.height='52px';
+  const file=h('input',{type:'file',accept:'image/*',ariaLabel:'Stift fotografieren'});
+  function pick(x,y){
+    const p=cv.getContext('2d').getImageData(Math.max(0,x-4),Math.max(0,y-4),9,9).data,c=[0,1,2].map(o=>{const v=[];for(let i=o;i<p.length;i+=4)v.push(p[i]);return v.sort((a,b)=>a-b)[v.length>>1]});
+    color.value='#'+c.map(v=>v.toString(16).padStart(2,'0')).join('');
+  }
+  file.onchange=()=>{const img=new Image();img.onload=()=>{cv.width=400;cv.height=Math.round(400*img.height/img.width);cv.getContext('2d').drawImage(img,0,0,cv.width,cv.height);cv.hidden=false;pick(200,cv.height>>1);URL.revokeObjectURL(img.src)};
+    img.onerror=()=>$('msg').textContent='Das Foto ließ sich nicht öffnen.';img.src=URL.createObjectURL(file.files[0])};
+  cv.onclick=e=>{const r=cv.getBoundingClientRect();pick(Math.round((e.clientX-r.left)*cv.width/r.width),Math.round((e.clientY-r.top)*cv.height/r.height))};
+  const sichern=async()=>{if(!art.value.trim()&&!nr.value.trim())return true;
+    if(!art.value.trim()||!nr.value.trim()){$('msg').textContent='Beim neuen Stift fehlen noch Stiftart oder Farbnummer.';return false}
+    if(!await save('stifte',id,{art:art.value.trim(),nr:nr.value.trim(),name:name.value.trim(),marke:marke.value.trim(),farbe:color.value}))return false;
+    done(id);return true};
+  return Object.assign(h('div',{className:'panel'},art,nr,name,marke,h('p',{textContent:'Farbstrich auf weißem Papier fotografieren, dann auf die Farbe tippen.'}),file,cv,color,
+    btn('Stift speichern',()=>{if(!art.value.trim()&&!nr.value.trim())$('msg').textContent='Stiftart und Farbnummer fehlen noch.';else sichern()},'main card'),
+    btn('Abbrechen',cancel,'card')),{sichern});
+}
+function bild(id,draft){
+  const b=draft||structuredClone(D.bilder[id]||{buch:'',bild:'',notiz:'',eintraege:[]});
+  b.wahl=b.wahl||[];
+  const buch=field('Buch',b.buch),name=field('Bild (Seite oder Motiv)',b.bild),
+    notiz=h('textarea',{placeholder:'Notizen',value:b.notiz,rows:3}),teil=field('Was hast du gemalt? z. B. Schal',b.teil);
+  buch.setAttribute('list','buecher');
+  const books=h('datalist',{id:'buecher'},...[...new Set(Object.values(D.bilder).map(x=>x.buch))].map(v=>h('option',{value:v})));
+  const sel=h('select',{ariaLabel:'Farbe dazunehmen'}),chips=h('div'),neu=h('div');
+  const zeichne=()=>{
+    sel.replaceChildren(h('option',{value:'',textContent:'+ Farbe wählen …'}),...Object.entries(D.stifte).map(([k,s])=>h('option',{value:k,textContent:penText(s)})));
+    chips.replaceChildren(...b.wahl.map((k,i)=>h('div',{className:'row'},punkt(k),h('span',{textContent:penText(D.stifte[k])}),btn('✕',()=>{b.wahl.splice(i,1);zeichne()}))));
+  };
+  const nimm=k=>{if(k&&!b.wahl.includes(k))b.wahl.push(k);zeichne()};
+  sel.onchange=()=>nimm(sel.value);zeichne();
+  const zu=()=>neu.replaceChildren();
+  const offen=async()=>neu.firstChild?neu.firstChild.sichern():true;
+  const keep=()=>Object.assign(b,{buch:buch.value.trim(),bild:name.value.trim(),notiz:notiz.value,teil:teil.value});
+  const uebernimm=()=>{keep();if(b.teil.trim()&&b.wahl.length){b.eintraege.push({teil:b.teil.trim(),stifte:b.wahl});b.wahl=[];b.teil='';return true}return false};
+  const prev=h('img',{className:'foto',alt:'Dein Bild',hidden:!b.foto});if(b.foto)prev.src=src(b.foto);
+  const upload=h('input',{type:'file',accept:'image/*',ariaLabel:'Foto vom Bild'});
+  let laedt=false;
+  const schnitt=h('div');
+  const lade=async blob=>{laedt=true;schnitt.replaceChildren();$('msg').textContent='Foto lädt hoch …';
+    try{const r=await assets.upload(blob);b.foto=r.id;prev.src=r.url;prev.hidden=false;nochmal.hidden=false;$('msg').textContent='Foto ist da. Jetzt noch „Bild speichern“.'}
+    catch(e){$('msg').textContent='Das Foto konnte nicht hochgeladen werden.'}
+    laedt=false};
+  const oeffne=async(quelle,selbst)=>{
+    try{const img=await createImageBitmap(quelle);
+      if(selbst){laedt=true;await lade(await alsFoto(img,mitte(img.width,img.height)))}
+      else schnitt.replaceChildren(zuschneiden(img,lade,()=>schnitt.replaceChildren()))}
+    catch(e){laedt=false;$('msg').textContent='Das Foto ließ sich nicht öffnen.'}};
+  upload.onchange=()=>{if(upload.files[0])oeffne(upload.files[0],true);upload.value=''};
+  const nochmal=btn('✂️ Foto zuschneiden',()=>oeffne(prev),'card');nochmal.hidden=!b.foto||!assets;
+  show('b',buch,books,name,h('h2',{textContent:'Farben in diesem Bild'}),
+    ...b.eintraege.map((e,i)=>h('div',{className:'row'},h('span',{},h('strong',{textContent:e.teil}),
+        ...stifteVon(e).map(k=>h('div',{},punkt(k),' '+penText(D.stifte[k])))),
+      btn('✎',()=>{uebernimm();const [x]=b.eintraege.splice(i,1);b.teil=x.teil;b.wahl=[...stifteVon(x)];bild(id,b)}),
+      btn('✕',()=>{keep();b.eintraege.splice(i,1);bild(id,b)}))),
+    h('div',{className:'panel'},teil,chips,sel,
+      btn('+ Neuen Stift anlegen',()=>neu.replaceChildren(stiftForm(uid(),k=>{zu();nimm(k)},zu)),'card'),neu,
+      btn('Teil hinzufügen',async()=>{if(!await offen())return;if(!uebernimm()){$('msg').textContent='Bitte „Was“ ausfüllen und mindestens eine Farbe wählen.';return}bild(id,b)},'main card')),
+    notiz,h('h2',{textContent:'Dein fertiges Bild'}),prev,
+    assets?upload:h('p',{textContent:'Foto-Upload ist in dieser Ansicht nicht verfügbar.'}),schnitt,nochmal,
+    btn('Bild speichern',async()=>{if(laedt)return;if(schnitt.firstChild){$('msg').textContent='Erst noch den Zuschnitt übernehmen oder abbrechen.';return}if(!await offen())return;uebernimm();if(!b.buch||!b.bild){$('msg').textContent='Buch und Bild fehlen noch.';return}
+      if(b.wahl.length){$('msg').textContent='Schreib noch dazu, was du mit den Farben gemalt hast.';return}
+      const {wahl,teil,...rest}=b;if(await save('bilder',id,rest))bilder()},'main card'),
+    D.bilder[id]&&del('Bild löschen',async()=>{if(await save('bilder',id))bilder()}));
+}
+function stifte(){
+  const list=Object.entries(D.stifte).sort((a,b)=>penText(a[1]).localeCompare(penText(b[1]),'de',{numeric:true}));
+  show('s',btn('+ Neuer Stift',()=>stift(uid()),'main card'),
+    ...list.map(([id,s])=>h('div',{className:'row'},Object.assign(dot(s.farbe),{className:'dot feld'}),h('span',{textContent:penText(s)}),btn('Ändern',()=>stift(id)))));
+}
+function stift(id){
+  show('s',stiftForm(id,stifte,stifte),D.stifte[id]&&del('Stift löschen',async()=>{if(await save('stifte',id))stifte()}));
+}
+(async()=>{
+  try{
+    const o=indexedDB.open('farbtagebuch',1);o.onupgradeneeded=()=>o.result.createObjectStore('d');
+    idb=await warte(o);
+    Object.assign(D,await warte(idb.transaction('d').objectStore('d').get('alles')));
+  }catch(e){$('app').textContent='Deine Einträge konnten nicht geladen werden. Bitte öffne die Seite neu.';return}
+  navigator.storage?.persist?.();
+  navigator.serviceWorker?.register('sw.js').catch(()=>{});
+  $('tb').onclick=bilder;$('tg').onclick=galerie;$('ts').onclick=stifte;bilder();
+})();
+</script></body></html>
